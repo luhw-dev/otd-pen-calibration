@@ -1,0 +1,11 @@
+<Project>
+  <!-- Machine-specific settings, kept out of git. See Local.props.example. -->
+  <Import Project="Local.props" Condition="Exists('$(MSBuildThisFileDirectory)Local.props')" />
+  <PropertyGroup>
+    <!-- Where the OpenTabletDriver assemblies live. The plugins compile against
+         OpenTabletDriver.Plugin.dll, which ships inside the application bundle.
+         Override for your own install:
+           dotnet build -p:OtdAssemblies=/path/to/OpenTabletDriver.app/Contents/MacOS -->
+    <OtdAssemblies Condition="'$(OtdAssemblies)' == ''">$(HOME)/Applications/OpenTabletDriver.app/Contents/MacOS</OtdAssemblies>
+  </PropertyGroup>
+</Project>

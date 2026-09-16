@@ -1,0 +1,14 @@
+otd-pen-calibration
+Copyright (c) 2026 luhw-dev
+Licensed under the MIT License (see LICENSE).
+
+These are independent plugins for OpenTabletDriver. They are not affiliated
+with, authorized, sponsored or endorsed by XPPen, Hanvon Ugee, or the
+OpenTabletDriver project.
+
+"XPPen" and "Artist Ultra 16" are trademarks of their respective owners, used
+here only to identify the hardware these plugins were measured on.
+
+The plugins compile against OpenTabletDriver.Plugin.dll, which is part of
+OpenTabletDriver and distributed under its own license. That assembly is
+referenced at build time only and is not included in this repository.

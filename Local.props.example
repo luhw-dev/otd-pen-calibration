@@ -1,0 +1,6 @@
+<Project>
+  <!-- Copy to Local.props when OpenTabletDriver is not at the default location. -->
+  <PropertyGroup>
+    <OtdAssemblies>/Applications/OpenTabletDriver.app/Contents/MacOS</OtdAssemblies>
+  </PropertyGroup>
+</Project>

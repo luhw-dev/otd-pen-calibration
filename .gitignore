@@ -1,0 +1,18 @@
+# Saidas de build do dotnet
+obj/
+bin/
+__pycache__/
+*.pyc
+
+# Arquivos transitorios de uma calibracao em andamento
+calibration-session*/current.json
+calibration-session*/restore.json
+calibration-session*/pending
+
+# Medicoes sao de um painel especifico. Instalar as de outra unidade piora a
+# precisao, entao nunca entram no repositorio; ha exemplos em examples/.
+calibration-session*/
+calibration-installed.json
+
+# Caminho local do OpenTabletDriver; ha um modelo em Local.props.example
+Local.props

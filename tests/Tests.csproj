@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../EraserNoTilt.csproj" />
+    <ProjectReference Include="../LeftCalibration/LeftCalibration.csproj" />
+    <ProjectReference Include="../RightCalibration/RightCalibration.csproj" />
+    <ProjectReference Include="../FullCalibration/FullCalibration.csproj" />
+    <Reference Include="OpenTabletDriver.Plugin"><HintPath>$(OtdAssemblies)/OpenTabletDriver.Plugin.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
