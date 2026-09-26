@@ -138,6 +138,75 @@ try { full.CalibrationJson="[[0,0,0,0]]";throw new Exception("Bad grid accepted"
 try { full.CalibrationJson=Grid(p=>p+new Vector2(.2f,0f));throw new Exception("Excessive correction accepted"); } catch(ArgumentException) {}
 Console.WriteLine("PASS: full calibration reproduces shift/affine/curvature, smooths a shaky tap, keeps real data planar, corrects both pen ends and rejects bad grids.");
 
+var tiltComp=new TiltCompensation();
+tiltComp.Emit+=r=>output=r;
+var at=new Vector2(30000,20000);
+// Unmeasured, it changes nothing.
+tiltComp.Consume(new Report{Position=at,Tilt=new Vector2(40,-20),Pressure=5});
+if(((Report)output).Position!=at) throw new Exception("Tilt compensation moved the pen before being measured");
+tiltComp.CoefficientsJson="[[600,0],[0,400]]";
+foreach(var (tilt,eraser,expected) in new[]{
+    (Vector2.Zero,false,at),
+    (new Vector2(45,0),false,at-new Vector2(600*MathF.Sqrt(.5f),0)),
+    (new Vector2(0,-45),false,at+new Vector2(0,400*MathF.Sqrt(.5f))),
+    (new Vector2(45,0),true,at)}){
+    tiltComp.Consume(new Report{Position=at,Tilt=tilt,Eraser=eraser,Pressure=7,PenButtons=new[]{false,true}});
+    var r=(Report)output;
+    if(Vector2.Distance(r.Position,expected)>.5f) throw new Exception($"Tilt {tilt} eraser={eraser}: got {r.Position}, want {expected}");
+    if(r.Tilt!=tilt||r.Pressure!=7||!r.PenButtons[1]) throw new Exception("Tilt compensation changed pen properties");
+}
+// Both axes leaning 45° projected: the barrel's horizontal part is 1/sqrt(3) on each.
+var both=TiltCompensation.Lean(new Vector2(45,45));
+if(MathF.Abs(both.X-1/MathF.Sqrt(3))>1e-4f||MathF.Abs(both.Y-both.X)>1e-6f) throw new Exception("Lean geometry");
+try { tiltComp.CoefficientsJson="[[1,2]]";throw new Exception("Bad tilt coefficients accepted"); } catch(ArgumentException) {}
+try { tiltComp.CoefficientsJson="[[1,2,3],[1,2,3]]";throw new Exception("Three-term tilt coefficients accepted"); } catch(ArgumentException) {}
+// Square terms: leaning forwards and backwards by the same angle may shift differently.
+tiltComp.CoefficientsJson="[[0,0,0,0,0],[0,300,0,500,0]]";
+tiltComp.Consume(new Report{Position=at,Tilt=new Vector2(0,45)});
+var fwd=((Report)output).Position;
+tiltComp.Consume(new Report{Position=at,Tilt=new Vector2(0,-45)});
+var back=((Report)output).Position;
+float h=MathF.Sqrt(.5f);
+if(MathF.Abs(fwd.Y-(at.Y-300*h-500*h*h))>.5f||MathF.Abs(back.Y-(at.Y+300*h-500*h*h))>.5f||fwd.X!=at.X)
+    throw new Exception($"Quadratic tilt: {fwd} {back}");
+try { tiltComp.CoefficientsJson="[[99999,0],[0,0]]";throw new Exception("Excessive tilt coefficient accepted"); } catch(ArgumentException) {}
+// Near an edge the tablet repeats stale tilt, so the correction fades out there.
+tiltComp.CoefficientsJson="[[600,0],[0,400]]";
+foreach(var (pos,wantShift) in new[]{
+    (new Vector2(34500,19400),true),                // middle: full correction
+    (new Vector2(2000,19400),false),                // 10 mm from the left edge: none
+    (new Vector2(69001-2000,19400),false),          // 10 mm from the right edge: none
+    (new Vector2(34500,38795-1000),true)}){         // 5 mm from the bottom, X still valid
+    tiltComp.Consume(new Report{Position=pos,Tilt=new Vector2(45,0)});
+    var moved=((Report)output).Position.X!=pos.X;
+    if(moved!=wantShift) throw new Exception($"Edge fade at {pos}: moved={moved}");
+}
+if(MathF.Abs(TiltCompensation.EdgeWeight(12*200,69001)-.5f)>1e-4f) throw new Exception("Edge fade is not halfway at 12 mm");
+// With a reference grip, holding the pen that way is never corrected — in the middle
+// or at the edge — and other grips fade to it near the edge.
+tiltComp.CoefficientsJson="[[600,0,200,0,0],[0,400,0,300,0],[40,10]]";
+foreach(var pos in new[]{new Vector2(34500,19400),new Vector2(1000,1000),new Vector2(1900,19400)}){
+    tiltComp.Consume(new Report{Position=pos,Tilt=new Vector2(40,10)});
+    if(Vector2.Distance(((Report)output).Position,pos)>.01f) throw new Exception($"Reference grip corrected at {pos}");
+}
+tiltComp.Consume(new Report{Position=new Vector2(34500,19400),Tilt=new Vector2(-30,-20)});
+if(Vector2.Distance(((Report)output).Position,new Vector2(34500,19400))<50) throw new Exception("Other grip not corrected in the middle");
+tiltComp.Consume(new Report{Position=new Vector2(1000,1000),Tilt=new Vector2(-30,-20)});
+if(Vector2.Distance(((Report)output).Position,new Vector2(1000,1000))>.01f) throw new Exception("Other grip corrected in the corner dead zone");
+try { tiltComp.CoefficientsJson="[[1,2],[3,4],[99,0]]";throw new Exception("Reference beyond 60 degrees accepted"); } catch(ArgumentException) {}
+
+// The recorder writes what arrived, before the correction, in invariant format.
+var prior=System.Globalization.CultureInfo.CurrentCulture;
+System.Globalization.CultureInfo.CurrentCulture=new System.Globalization.CultureInfo("pt-BR");
+var log=System.IO.Path.GetTempFileName();
+tiltComp.RecordPath=log;
+tiltComp.Consume(new Report{Position=new Vector2(123.5f,456),Tilt=new Vector2(-12,34),Pressure=900});
+tiltComp.RecordPath="";
+System.Globalization.CultureInfo.CurrentCulture=prior;
+var lines=System.IO.File.ReadAllLines(log);
+if(lines.Length!=2||!lines[1].EndsWith(",123.5,456,900,0,-12,34")) throw new Exception("Recorder line: "+string.Join(" | ",lines));
+Console.WriteLine("PASS: tilt compensation is inert until measured, removes the coil offset, leaves the eraser and pen properties alone, rejects bad coefficients and records raw reports invariantly.");
+
 struct Report : ITabletReport, ITiltReport, IEraserReport
 {
     public byte[] Raw { get; set; }

@@ -5,6 +5,7 @@
     <ProjectReference Include="../LeftCalibration/LeftCalibration.csproj" />
     <ProjectReference Include="../RightCalibration/RightCalibration.csproj" />
     <ProjectReference Include="../FullCalibration/FullCalibration.csproj" />
+    <ProjectReference Include="../TiltCompensation/TiltCompensation.csproj" />
     <Reference Include="OpenTabletDriver.Plugin"><HintPath>$(OtdAssemblies)/OpenTabletDriver.Plugin.dll</HintPath></Reference>
   </ItemGroup>
 </Project>
