@@ -14,10 +14,12 @@ de tentar em outro.
 | Filtro | O que faz |
 |---|---|
 | **Full Calibration** | Corrige X e Y no painel inteiro a partir de nove alvos medidos. É este que se usa. |
+| **Tilt Compensation** | Corrige o jeito de segurar a caneta: onde o olho vê a ponta muda com a pegada. Medida pelo mesmo app; veja [Inclinação](#inclinação). |
 | Eraser: Disable Tilt | Zera a inclinação enquanto a borracha está encostada; não mexe na ponta, na pressão nem na posição. |
 | Left / Right Calibration | Correções antigas de um eixo só, perto de cada borda. Substituídas pela Full Calibration, que as desliga ao ser instalada. |
 
-Além do `Calibrar Tela XP-Pen.app`, que mede o seu painel e instala o resultado.
+Além do `Calibrar XP-Pen.app`, um app só que mede o seu painel e instala o resultado, confere
+a borda de cima e cada pegada, e troca entre as versões guardadas da calibração.
 
 ## Como a calibração funciona
 
@@ -62,12 +64,14 @@ O método não depende de uma mesa específica. O código, do jeito que está, p
 | Onde | Pressupõe |
 |---|---|
 | `FullCalibration/FullCalibration.cs` | Relatórios da mesa vão até `69001 × 38795` |
-| `CalibrateFull.swift` | Tela chamada `MD160UH`, com `1920 × 1080` pontos |
+| `App/main.swift` | Tela chamada `MD160UH`, com `1920 × 1080` pontos |
 | `calibration-control-full.py` | Perfil do OpenTabletDriver chamado `XP-Pen Artist Ultra 16` |
-| `calibration-control-full.py` | Área da mesa `345,005 × 193,975 mm`, mapeada numa tela `1920 × 1080` em `(960, 1402)` |
+| `calibration-control-full.py` | Área da mesa `345,005 × 193,975 mm`, mapeada numa tela `1920 × 1080` |
 
 A checagem de área é proposital: pontos de calibração só significam algo no mapeamento em
-que foram medidos, então o script se recusa a calibrar ou restaurar se ele tiver mudado.
+que foram medidos, então o script se recusa a calibrar ou restaurar se a área da mesa ou o
+tamanho da tela tiverem mudado. A posição da tela no desktop não conta: o filtro corrige em
+coordenadas da mesa, antes do mapeamento, então reorganizar os monitores não a invalida.
 Para outra mesa, troque esses valores pelos do seu dispositivo e perfil.
 
 ## Requisitos
@@ -90,34 +94,43 @@ dotnet build FullCalibration/FullCalibration.csproj -c Release \
   -p:OtdAssemblies=/Applications/OpenTabletDriver.app/Contents/MacOS
 ```
 
-Instale o plugin e reinicie o OpenTabletDriver, que só carrega plugins ao iniciar:
+Compile e instale os dois plugins e reinicie o OpenTabletDriver, que só carrega plugins ao iniciar:
 
 ```sh
-mkdir -p ~/Library/Application\ Support/OpenTabletDriver/Plugins/FullCalibration
-cp FullCalibration/bin/Release/net8.0/FullCalibration.dll \
-   ~/Library/Application\ Support/OpenTabletDriver/Plugins/FullCalibration/
+for plugin in FullCalibration TiltCompensation; do
+  dotnet build $plugin/$plugin.csproj -c Release
+  mkdir -p ~/Library/Application\ Support/OpenTabletDriver/Plugins/$plugin
+  cp $plugin/bin/Release/net8.0/$plugin.dll \
+     ~/Library/Application\ Support/OpenTabletDriver/Plugins/$plugin/
+done
 ```
 
-Compile os apps de medição em `~/Applications`:
+Compile o app de calibração em `~/Applications`:
 
 ```sh
 ./build.sh
 ```
 
-Os apps rodam os scripts de controle a partir deste checkout; o `build.sh` grava o caminho
-dentro de cada app. Os scripts acham o console do OpenTabletDriver em `/Applications`,
+O app roda o script de controle a partir deste checkout; o `build.sh` grava o caminho
+dentro do app. O script acha o console do OpenTabletDriver em `/Applications`,
 `~/Applications`, ou numa pasta com versão no nome dentro de `~/Applications`; defina
 `OTD_CLI` para apontar para outro lugar.
 
 ## Calibrar
 
-Abra o **Calibrar Tela XP-Pen** e:
+Abra o **Calibrar XP-Pen** e escolha **Calibrar a tela inteira**. São três etapas:
 
-1. **Segure a caneta como você desenha.** A inclinação desloca onde a mesa lê a ponta, e a
-   calibração aprende o ângulo em que você mediu.
-2. **Olhe para a ponta física, não para o cursor.** A correção fica desligada durante a
-   medição, então o cursor vai aparecer visivelmente fora do alvo. É esperado.
-3. Toque três vezes em cada cruz, depois uma vez em cada uma das cinco cruzes de verificação.
+1. **Inclinação** — três cruzes no meio do painel, cinco toques rápidos em cada, cada toque
+   com a caneta inclinada para um lado (em pé, para você, para o topo, para a esquerda,
+   para a direita), uns 30 a 45°. Não deite a caneta: passando de 60° a mesa para de medir
+   a inclinação e às vezes nem registra o toque.
+2. **Posição** — as nove cruzes, três toques em cada, **segurando a caneta como você
+   desenha**. Essa pegada vira a referência: nela a correção de inclinação é zero.
+3. **Verificação** — cinco cruzes, um toque em cada, do jeito que você desenha.
+
+O tempo todo, **olhe para a ponta física** e mire como você a enxerga. O cursor fica
+escondido durante a medição: ele aparece onde a caneta lê, que é justamente o desvio sendo
+medido, e cobriria a cruz.
 
 A verificação passa com erro rms de até 2,5 px e nenhum ponto acima de 5 px. Se falhar, as
 configurações anteriores são restauradas.
@@ -148,7 +161,22 @@ python3 calibration-control-full.py restore   # reinstala a aprovada
 
 O `restore` devolve os pontos salvos às configurações atuais sem desfazer mais nada que
 você tenha mudado depois. Calibrações são específicas de um painel, por isso o
-`calibration-installed.json` e as sessões de medição ficam fora do git.
+`calibration-installed.json`, as versões guardadas e as sessões de medição ficam fora do git.
+
+### Versões
+
+Toda calibração que já foi instalada fica guardada em `calibrations/`, numerada, para você
+poder voltar a ela se uma mais nova sair pior:
+
+```sh
+python3 calibration-control-full.py versions        # lista; * marca a instalada
+python3 calibration-control-full.py use 1           # instala a versão 1
+python3 calibration-control-full.py save "uma nota" # guarda a que está instalada agora
+```
+
+Trocar não perde nada: tanto o `use` quanto uma calibração nova guardam antes a que estava
+instalada. Uma versão é o conjunto dos pontos de posição e da correção de inclinação, porque
+cada um foi medido com o outro; só eles mudam, o resto das configurações fica como está.
 
 ## Testes
 
@@ -160,17 +188,34 @@ Os testes da Full Calibration conferem que deslocamento uniforme, distorção af
 curvatura real são reproduzidos, inclusive fora da grade medida; que um toque tremido é
 suavizado em vez de adotado e não compra o modelo curvo; que as medições reais com um
 toque por alvo continuam resolvendo para um plano; e que os dois lados da caneta são
-corrigidos enquanto pressão, inclinação e botões passam intactos.
+corrigidos enquanto pressão, inclinação e botões passam intactos. Os testes da Tilt
+Compensation conferem que ela não faz nada antes de medida, nunca corrige a pegada de
+referência, deixa a borracha em paz, esmaece perto das bordas e grava as leituras cruas.
 
-## Limitação conhecida: inclinação
+## Inclinação
 
-Duas calibrações do mesmo painel, feitas no mesmo dia, discordaram entre si em 2,15 px na
-média e 3,72 px no pior ponto — várias vezes o resíduo de cada uma. Essa é a assinatura de
-um deslocamento que depende do quanto a caneta está inclinada: a mesa detecta uma bobina
-que fica acima da ponta, então a posição reportada muda quando o ângulo muda.
+Segurar a caneta de outro jeito muda onde ela cai em até uns 4 px. O que foi medido neste
+painel, e o que isso significa para o desenho da correção:
 
-Nenhuma correção só de posição resolve isso, porque não depende de onde a caneta está. É a
-próxima coisa a medir. Até lá, calibre segurando a caneta como você desenha.
+- **A leitura da mesa quase não depende da inclinação.** Com a ponta parada e a caneta
+  girando até ±60°, a posição informada não acompanhou o ângulo. O que muda com a pegada é
+  onde o *olho* vê a ponta: paralaxe pelo vidro e a ponta cônica encostando pela lateral.
+  Por isso a correção é ajustada em toques mirados numa cruz com pegadas diferentes, não
+  com a ponta parada.
+- **A correção é a mesma na tela toda.** Uma versão que variava com a posição no painel
+  não foi melhor na validação cruzada deixando um lugar de fora.
+- **A inclinação satura em 60°.** Além disso o ângulo é desconhecido, e toques assim ficam
+  fora do ajuste.
+- **A menos de uns 16 mm de uma borda a mesa congela um eixo da inclinação** (X perto das
+  laterais, Y perto do topo e de baixo) no último valor. Esse valor costuma continuar certo
+  — um traço que entra na borda mantém a pegada —, então é usado como está, e só nos
+  últimos 14 a 10 mm a correção desliza para a pegada de referência.
+
+A correção é `M · (f(lean) − f(referência))`, com `f` linear e quadrática na inclinação
+horizontal do corpo da caneta, para inclinar para você e para longe poderem diferir. Neste
+painel ela levou a diferença entre pegadas de uns 3,2 px para 1,5–2 px, perto da precisão
+com que se mira um toque. O **Conferir as pegadas** do app mede isso pegada por pegada, no
+centro e perto de cada borda, sem mudar nada.
 
 ## Licença
 

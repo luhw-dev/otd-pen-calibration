@@ -14,10 +14,12 @@ before trying it on anything else.
 | Filter | What it does |
 |---|---|
 | **Full Calibration** | Corrects X and Y across the whole panel from nine measured targets. This is the one to use. |
+| **Tilt Compensation** | Corrects for how the pen is held: where the eye sees the tip shifts with the grip. Measured by the same app; see [Tilt](#tilt). |
 | Eraser: Disable Tilt | Zeroes tilt while the eraser end is down; leaves the tip, pressure and position alone. |
 | Left / Right Calibration | Earlier one-axis corrections near each edge. Superseded by Full Calibration, which turns them off when it is installed. |
 
-Plus `Calibrar Tela XP-Pen.app`, which measures your panel and installs the result.
+Plus `Calibrar XP-Pen.app`, one app that measures your panel and installs the result, checks
+the top edge and every grip, and switches between saved calibration versions.
 
 ## How the calibration works
 
@@ -62,12 +64,14 @@ The method is not tied to one tablet. The code, as it stands, is:
 | Where | Assumes |
 |---|---|
 | `FullCalibration/FullCalibration.cs` | Tablet reports span `69001 × 38795` |
-| `CalibrateFull.swift` | Display named `MD160UH`, at `1920 × 1080` points |
+| `App/main.swift` | Display named `MD160UH`, at `1920 × 1080` points |
 | `calibration-control-full.py` | OpenTabletDriver profile named `XP-Pen Artist Ultra 16` |
-| `calibration-control-full.py` | Tablet area `345.005 × 193.975 mm`, mapped to a `1920 × 1080` display at `(960, 1402)` |
+| `calibration-control-full.py` | Tablet area `345.005 × 193.975 mm`, mapped to a `1920 × 1080` display |
 
 The area check is deliberate: calibration points only mean something for the mapping they
-were measured under, so the script refuses to calibrate or restore if it has changed. For
+were measured under, so the script refuses to calibrate or restore if the tablet area or the
+display size has changed. Where the display sits on the desktop does not count: the filter
+corrects in tablet coordinates, before the mapping, so rearranging monitors leaves it valid. For
 another tablet, change these values to match your own device and profile.
 
 ## Requirements
@@ -90,34 +94,43 @@ dotnet build FullCalibration/FullCalibration.csproj -c Release \
   -p:OtdAssemblies=/Applications/OpenTabletDriver.app/Contents/MacOS
 ```
 
-Install the plugin and restart OpenTabletDriver, which only loads plugins at startup:
+Build and install both plugins and restart OpenTabletDriver, which only loads plugins at startup:
 
 ```sh
-mkdir -p ~/Library/Application\ Support/OpenTabletDriver/Plugins/FullCalibration
-cp FullCalibration/bin/Release/net8.0/FullCalibration.dll \
-   ~/Library/Application\ Support/OpenTabletDriver/Plugins/FullCalibration/
+for plugin in FullCalibration TiltCompensation; do
+  dotnet build $plugin/$plugin.csproj -c Release
+  mkdir -p ~/Library/Application\ Support/OpenTabletDriver/Plugins/$plugin
+  cp $plugin/bin/Release/net8.0/$plugin.dll \
+     ~/Library/Application\ Support/OpenTabletDriver/Plugins/$plugin/
+done
 ```
 
-Build the measurement apps into `~/Applications`:
+Build the calibration app into `~/Applications`:
 
 ```sh
 ./build.sh
 ```
 
-The apps run the control scripts from this checkout; `build.sh` records its path inside
-each app. The scripts find the OpenTabletDriver console in `/Applications`,
+The app runs the control script from this checkout; `build.sh` records its path inside
+the app. The script finds the OpenTabletDriver console in `/Applications`,
 `~/Applications`, or a version-named folder under `~/Applications`; set `OTD_CLI` to
 point somewhere else.
 
 ## Calibrate
 
-Open **Calibrar Tela XP-Pen**, then:
+Open **Calibrar XP-Pen** and choose **Calibrar a tela inteira**. It runs in three stages:
 
-1. **Hold the pen the way you draw.** Tilt shifts where the tablet reads the tip, and
-   the calibration learns the angle you measure at.
-2. **Look at the physical tip, not the cursor.** The correction is switched off while
-   measuring, so the cursor will be visibly off target. That is expected.
-3. Tap each cross three times, then the five verification crosses once each.
+1. **Tilt** — three crosses in the middle of the panel, five quick taps on each, each tap
+   with the pen leaning a different way (upright, towards you, towards the top, left,
+   right) by about 30–45°. Don't lay the pen flat: past 60° the tablet stops measuring
+   tilt and sometimes misses the tap.
+2. **Position** — the nine crosses, three taps each, **holding the pen the way you draw**.
+   That grip becomes the reference: held that way, the tilt correction is zero.
+3. **Verification** — five crosses, once each, the way you draw.
+
+Throughout, **look at the physical tip** and aim it the way you see it. The cursor is hidden
+while measuring: it sits wherever the pen reads, which is exactly the offset being
+measured, and it would cover the cross.
 
 Verification passes at an RMS error of 2.5 px or less, with no single point above 5 px.
 If it fails, the previous settings are restored.
@@ -147,7 +160,23 @@ python3 calibration-control-full.py restore   # reinstall the approved one
 
 `restore` puts the saved points back into your current settings without undoing anything
 else you have changed since. Calibrations are specific to one panel, so
-`calibration-installed.json` and the measurement sessions are kept out of git.
+`calibration-installed.json`, the saved versions and the measurement sessions are kept out
+of git.
+
+### Versions
+
+Every calibration that has been installed is kept in `calibrations/`, numbered, so you can
+go back to one if a newer one turns out worse:
+
+```sh
+python3 calibration-control-full.py versions        # list them; * marks the installed one
+python3 calibration-control-full.py use 1           # install version 1
+python3 calibration-control-full.py save "a note"   # keep what is installed now
+```
+
+Nothing is lost by switching: `use` and a new calibration both save the installed one
+first. A version is the position points and the tilt correction together, since each was
+measured with the other; only those change, the rest of your settings stay as they are.
 
 ## Tests
 
@@ -159,17 +188,34 @@ The Full Calibration tests check that a uniform shift, an affine distortion and 
 curvature are all reproduced, including outside the measured grid; that one shaky tap is
 smoothed rather than adopted and does not buy the curved model; that the real
 one-tap-per-target measurements still resolve to a plane; and that both pen ends are
-corrected while pressure, tilt and buttons pass through untouched.
+corrected while pressure, tilt and buttons pass through untouched. The Tilt Compensation
+tests check that it does nothing until measured, never corrects the reference grip,
+leaves the eraser alone, fades near the edges and records raw reports.
 
-## Known limitation: tilt
+## Tilt
 
-Two calibrations of the same panel, made the same day, disagreed with each other by
-2.15 px on average and 3.72 px at worst — several times the residual of either one. That
-is the signature of an offset that depends on how far the pen is tilted: the tablet senses
-a coil that sits above the tip, so the reported position moves as the angle changes.
+Holding the pen differently moves where it lands by up to about 4 px. What was measured
+on this panel, and what it means for the design:
 
-No position-only correction can fix that, since it does not depend on where the pen is. It
-is the next thing to measure. Until then, calibrate holding the pen as you draw.
+- **The tablet's reading barely depends on tilt.** With the tip held still and the pen
+  rotated through ±60°, the reported position did not follow the angle. What changes
+  with the grip is where the *eye* sees the tip: parallax through the glass, and a
+  tilted conical nib touching on its side. So the correction is fitted to taps aimed at a
+  cross in different grips, not to a still tip.
+- **The correction is the same everywhere.** A version that varied with the position on
+  the panel did no better under leave-one-out cross-validation.
+- **Tilt saturates at 60°.** Beyond it the angle is unknown, and taps at that angle are
+  left out of the fit.
+- **Within about 16 mm of an edge the tablet freezes one tilt axis** (X near the sides, Y
+  near the top and bottom) at its last value. That value is usually still right — a
+  stroke into the edge keeps its grip — so it is used as is, and only in the last 14 to
+  10 mm does the correction slide to the reference grip.
+
+The correction is `M · (f(lean) − f(reference))`, with `f` linear and quadratic in the
+barrel's horizontal lean so that leaning towards you and away from you can differ. On
+this panel it brought the spread between grips from about 3.2 px to 1.5–2 px, which is
+close to how precisely a single tap can be aimed. **Conferir as pegadas** in the app
+measures it grip by grip, at the centre and near each edge, without changing anything.
 
 ## License
 

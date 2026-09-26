@@ -13,6 +13,7 @@ calibration-session*/pending
 # precisao, entao nunca entram no repositorio; ha exemplos em examples/.
 calibration-session*/
 calibration-installed.json
+calibrations/
 
 # Caminho local do OpenTabletDriver; ha um modelo em Local.props.example
 Local.props

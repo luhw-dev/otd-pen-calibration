@@ -1,16 +1,16 @@
 #!/bin/sh
-# Builds the three measurement apps into ~/Applications and records where this
-# checkout lives, so the apps can find the control scripts next to it.
+# Builds the calibration app into ~/Applications and records where this
+# checkout lives, so the app can find the control script next to it.
 set -eu
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
 APPS="${APPS:-$HOME/Applications}"
 
 build() {
-    source="$1" name="$2" executable="$3" identifier="$4"
+    name="$1" executable="$2" identifier="$3"; shift 3
     app="$APPS/$name.app"
     mkdir -p "$app/Contents/MacOS"
-    xcrun swiftc -O -target arm64-apple-macosx13.0 "$source" \
+    xcrun swiftc -O -target arm64-apple-macosx13.0 "$@" \
         -o "$app/Contents/MacOS/$executable" -framework AppKit
     cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -29,6 +29,10 @@ PLIST
     echo "built $app"
 }
 
-build CalibrateFull.swift  "Calibrar Tela XP-Pen"    CalibrateFull  local.otd-pen-calibration.full
-build CalibrateLeft.swift  "Calibrar XP-Pen"         CalibrateLeft  local.otd-pen-calibration.left
-build CalibrateRight.swift "Calibrar Direita XP-Pen" CalibrateRight local.otd-pen-calibration.right
+# The calibration, the edge measurement and the saved versions all live in one app.
+# Older builds installed each as its own app; they are removed so only this one is left.
+for old in "Calibrar Tela XP-Pen" "Calibrar Direita XP-Pen" "Medir Borda XP-Pen"; do
+    rm -rf "$APPS/$old.app"
+done
+rm -rf "$APPS/Calibrar XP-Pen.app"
+build "Calibrar XP-Pen" CalibrarXPPen local.otd-pen-calibration App/*.swift
